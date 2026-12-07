@@ -1,177 +1,681 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Efergy",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Efergy energy monitors (Engage Hub, Elite, e2): live power, energy, cost and budget, via the cloud.",
+    "fr": "Compteurs Efergy (Engage Hub, Elite, e2) : puissance, énergie, coût et budget, via le cloud.",
+    "de": "Efergy-Energiemonitore (Engage Hub, Elite, e2): Leistung, Energie, Kosten und Budget, per Cloud.",
+    "es": "Monitores Efergy (Engage Hub, Elite, e2): potencia, energía, coste y presupuesto, vía la nube."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "docker_image": "ghcr.io/guim31/gladys-efergy:1.0.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-efergy/main/cover.png",
+  "categories": ["energy"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Your Efergy Engage account",
+        "fr": "Votre compte Efergy Engage",
+        "de": "Dein Efergy-Engage-Konto",
+        "es": "Su cuenta Efergy Engage"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "The readings come from the Efergy Engage cloud. Generate an application token in the Engage web portal (Settings, App tokens), then paste it here.",
+        "fr": "Les relevés viennent du cloud Efergy Engage. Générez un jeton d'application dans le portail web Engage (Settings, App tokens), puis collez-le ici.",
+        "de": "Die Messwerte kommen aus der Efergy-Engage-Cloud. Erzeuge im Engage-Webportal ein Anwendungstoken (Settings, App tokens) und füge es hier ein.",
+        "es": "Las lecturas vienen de la nube Efergy Engage. Genere un token de aplicación en el portal web Engage (Settings, App tokens) y péguelo aquí."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://engage.efergy.com/user/login",
+          "label": {
+            "en": "Engage web portal",
+            "fr": "Portail web Engage",
+            "de": "Engage-Webportal",
+            "es": "Portal web Engage"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "token",
+      "type": "secret",
+      "label": {
+        "en": "Application token",
+        "fr": "Jeton d'application",
+        "de": "Anwendungstoken",
+        "es": "Token de aplicación"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
+      "key": "currency",
       "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "label": {
+        "en": "Currency shown",
+        "fr": "Devise affichée",
+        "de": "Angezeigte Währung",
+        "es": "Moneda mostrada"
+      },
+      "description": {
+        "en": "Efergy computes the costs with the tariff of your Engage account: choose its currency.",
+        "fr": "Efergy calcule les coûts avec le tarif de votre compte Engage : choisissez sa devise.",
+        "de": "Efergy berechnet die Kosten mit dem Tarif deines Engage-Kontos: Wähle dessen Währung.",
+        "es": "Efergy calcula los costes con la tarifa de su cuenta Engage: elija su moneda."
+      },
       "required": false,
-      "default": "celsius",
+      "default": "EUR",
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "EUR",
+          "label": {
+            "en": "Euro (€)",
+            "fr": "Euro (€)",
+            "de": "Euro (€)",
+            "es": "Euro (€)"
+          }
+        },
+        {
+          "value": "GBP",
+          "label": {
+            "en": "Pound sterling (£)",
+            "fr": "Livre sterling (£)",
+            "de": "Pfund Sterling (£)",
+            "es": "Libra esterlina (£)"
+          }
+        },
+        {
+          "value": "USD",
+          "label": {
+            "en": "Dollar ($)",
+            "fr": "Dollar ($)",
+            "de": "Dollar ($)",
+            "es": "Dólar ($)"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "key": "refresh_interval",
+      "type": "select",
+      "label": {
+        "en": "Refresh interval of the power",
+        "fr": "Intervalle de rafraîchissement de la puissance",
+        "de": "Aktualisierungsintervall der Leistung",
+        "es": "Intervalo de actualización de la potencia"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "The energy, costs, forecast and budget are read every 10 minutes. Engage limits the calls per day of a token.",
+        "fr": "L'énergie, les coûts, la prévision et le budget sont lus toutes les 10 minutes. Engage limite les appels par jour d'un jeton.",
+        "de": "Energie, Kosten, Prognose und Budget werden alle 10 Minuten gelesen. Engage begrenzt die täglichen Aufrufe eines Tokens.",
+        "es": "La energía, los costes, la previsión y el presupuesto se leen cada 10 minutos. Engage limita las llamadas diarias de un token."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "60",
+      "options": [
+        {
+          "value": "30",
+          "label": {
+            "en": "30 seconds",
+            "fr": "30 secondes",
+            "de": "30 Sekunden",
+            "es": "30 segundos"
+          }
+        },
+        {
+          "value": "60",
+          "label": {
+            "en": "1 minute",
+            "fr": "1 minute",
+            "de": "1 Minute",
+            "es": "1 minuto"
+          }
+        },
+        {
+          "value": "120",
+          "label": {
+            "en": "2 minutes",
+            "fr": "2 minutes",
+            "de": "2 Minuten",
+            "es": "2 minutos"
+          }
+        },
+        {
+          "value": "300",
+          "label": {
+            "en": "5 minutes",
+            "fr": "5 minutes",
+            "de": "5 Minuten",
+            "es": "5 minutos"
+          }
+        }
+      ]
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the names and messages",
+        "fr": "Langue des noms et des messages",
+        "de": "Sprache der Namen und Meldungen",
+        "es": "Idioma de los nombres y mensajes"
+      },
+      "description": {
+        "en": "Names of the new device and sentence of the scene action.",
+        "fr": "Noms du nouvel appareil et phrase de l'action de scène.",
+        "de": "Namen des neuen Geräts und Satz der Szenenaktion.",
+        "es": "Nombres del nuevo dispositivo y frase de la acción de escena."
+      },
+      "required": false,
+      "default": "fr",
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
+      "description": {
+        "en": "Reads the household of the token now and lists its hubs and sensors.",
+        "fr": "Lit maintenant le foyer du jeton et liste ses hubs et capteurs.",
+        "de": "Liest jetzt den Haushalt des Tokens und listet seine Hubs und Sensoren auf.",
+        "es": "Lee ahora el hogar del token y enumera sus hubs y sensores."
+      },
+      "timeout_seconds": 60
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "power_above_threshold",
+      "label": {
+        "en": "Efergy: power above a threshold",
+        "fr": "Efergy : puissance au-dessus d'un seuil",
+        "de": "Efergy: Leistung über einer Schwelle",
+        "es": "Efergy: potencia por encima de un umbral"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Once when the power of the household crosses the level upwards; armed again 10 % below it.",
+        "fr": "Une fois quand la puissance du foyer franchit le seuil en montant ; réarmé 10 % en dessous.",
+        "de": "Einmal, wenn die Leistung des Haushalts die Schwelle nach oben überschreitet; 10 % darunter wieder aktiv.",
+        "es": "Una vez cuando la potencia del hogar supera el umbral al subir; se rearma un 10 % por debajo."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "label": {
+            "en": "Household",
+            "fr": "Foyer",
+            "de": "Haushalt",
+            "es": "Hogar"
+          },
+          "required": true
         },
         {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "key": "threshold",
+          "type": "select",
+          "label": {
+            "en": "Threshold",
+            "fr": "Seuil",
+            "de": "Schwelle",
+            "es": "Umbral"
+          },
+          "required": true,
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
+            {
+              "value": "500",
+              "label": {
+                "en": "500 W",
+                "fr": "500 W",
+                "de": "500 W",
+                "es": "500 W"
+              }
+            },
+            {
+              "value": "1000",
+              "label": {
+                "en": "1 kW",
+                "fr": "1 kW",
+                "de": "1 kW",
+                "es": "1 kW"
+              }
+            },
+            {
+              "value": "1500",
+              "label": {
+                "en": "1.5 kW",
+                "fr": "1,5 kW",
+                "de": "1,5 kW",
+                "es": "1,5 kW"
+              }
+            },
+            {
+              "value": "2000",
+              "label": {
+                "en": "2 kW",
+                "fr": "2 kW",
+                "de": "2 kW",
+                "es": "2 kW"
+              }
+            },
+            {
+              "value": "2500",
+              "label": {
+                "en": "2.5 kW",
+                "fr": "2,5 kW",
+                "de": "2,5 kW",
+                "es": "2,5 kW"
+              }
+            },
+            {
+              "value": "3000",
+              "label": {
+                "en": "3 kW",
+                "fr": "3 kW",
+                "de": "3 kW",
+                "es": "3 kW"
+              }
+            },
+            {
+              "value": "3500",
+              "label": {
+                "en": "3.5 kW",
+                "fr": "3,5 kW",
+                "de": "3,5 kW",
+                "es": "3,5 kW"
+              }
+            },
+            {
+              "value": "4000",
+              "label": {
+                "en": "4 kW",
+                "fr": "4 kW",
+                "de": "4 kW",
+                "es": "4 kW"
+              }
+            },
+            {
+              "value": "5000",
+              "label": {
+                "en": "5 kW",
+                "fr": "5 kW",
+                "de": "5 kW",
+                "es": "5 kW"
+              }
+            },
+            {
+              "value": "6000",
+              "label": {
+                "en": "6 kW",
+                "fr": "6 kW",
+                "de": "6 kW",
+                "es": "6 kW"
+              }
+            },
+            {
+              "value": "7000",
+              "label": {
+                "en": "7 kW",
+                "fr": "7 kW",
+                "de": "7 kW",
+                "es": "7 kW"
+              }
+            },
+            {
+              "value": "8000",
+              "label": {
+                "en": "8 kW",
+                "fr": "8 kW",
+                "de": "8 kW",
+                "es": "8 kW"
+              }
+            },
+            {
+              "value": "9000",
+              "label": {
+                "en": "9 kW",
+                "fr": "9 kW",
+                "de": "9 kW",
+                "es": "9 kW"
+              }
+            },
+            {
+              "value": "10000",
+              "label": {
+                "en": "10 kW",
+                "fr": "10 kW",
+                "de": "10 kW",
+                "es": "10 kW"
+              }
+            },
+            {
+              "value": "12000",
+              "label": {
+                "en": "12 kW",
+                "fr": "12 kW",
+                "de": "12 kW",
+                "es": "12 kW"
+              }
+            }
           ]
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "power_w",
+          "type": "number",
+          "label": {
+            "en": "Power (W)",
+            "fr": "Puissance (W)",
+            "de": "Leistung (W)",
+            "es": "Potencia (W)"
+          }
+        },
+        {
+          "key": "threshold_w",
+          "type": "number",
+          "label": {
+            "en": "Threshold (W)",
+            "fr": "Seuil (W)",
+            "de": "Schwelle (W)",
+            "es": "Umbral (W)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "hub_offline",
+      "label": {
+        "en": "Efergy: hub offline",
+        "fr": "Efergy : hub hors ligne",
+        "de": "Efergy: Hub offline",
+        "es": "Efergy: hub sin conexión"
+      },
+      "description": {
+        "en": "Once when the hub stops sending readings for 10 minutes, or the Efergy cloud cannot reach it.",
+        "fr": "Une fois quand le hub n'envoie plus de relevé depuis 10 minutes, ou que le cloud Efergy ne le joint plus.",
+        "de": "Einmal, wenn der Hub seit 10 Minuten keine Messwerte sendet oder die Efergy-Cloud ihn nicht erreicht.",
+        "es": "Una vez cuando el hub deja de enviar lecturas durante 10 minutos, o la nube Efergy no lo alcanza."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Household",
+            "fr": "Foyer",
+            "de": "Haushalt",
+            "es": "Hogar"
+          },
+          "required": true
+        }
+      ],
+      "variables": [
+        {
+          "key": "last_reading",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Last reading",
+            "fr": "Dernier relevé",
+            "de": "Letzte Messung",
+            "es": "Última lectura"
+          }
+        },
+        {
+          "key": "minutes_without_reading",
+          "type": "number",
+          "label": {
+            "en": "Minutes without reading",
+            "fr": "Minutes sans relevé",
+            "de": "Minuten ohne Messung",
+            "es": "Minutos sin lectura"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "energy_report",
+      "label": {
+        "en": "Efergy: energy report",
+        "fr": "Efergy : bilan d'énergie",
+        "de": "Efergy: Energiebericht",
+        "es": "Efergy: informe de energía"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Reads the energy and costs of the day and of the month, the forecast and the budget, for the next steps.",
+        "fr": "Lit l'énergie et les coûts du jour et du mois, la prévision et le budget, pour la suite de la scène.",
+        "de": "Liest Energie und Kosten des Tages und des Monats, die Prognose und das Budget für die nächsten Schritte.",
+        "es": "Lee la energía y los costes del día y del mes, la previsión y el presupuesto, para los siguientes pasos."
+      },
+      "timeout_seconds": 60,
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Household",
+            "fr": "Foyer",
+            "de": "Haushalt",
+            "es": "Hogar"
+          },
           "required": true
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "energy_today_kwh",
+          "type": "number",
+          "label": {
+            "en": "Energy today (kWh)",
+            "fr": "Énergie du jour (kWh)",
+            "de": "Energie heute (kWh)",
+            "es": "Energía de hoy (kWh)"
+          }
+        },
+        {
+          "key": "cost_today",
+          "type": "number",
+          "label": {
+            "en": "Cost today",
+            "fr": "Coût du jour",
+            "de": "Kosten heute",
+            "es": "Coste de hoy"
+          }
+        },
+        {
+          "key": "energy_month_kwh",
+          "type": "number",
+          "label": {
+            "en": "Energy this month (kWh)",
+            "fr": "Énergie du mois (kWh)",
+            "de": "Energie diesen Monat (kWh)",
+            "es": "Energía del mes (kWh)"
+          }
+        },
+        {
+          "key": "cost_month",
+          "type": "number",
+          "label": {
+            "en": "Cost this month",
+            "fr": "Coût du mois",
+            "de": "Kosten diesen Monat",
+            "es": "Coste del mes"
+          }
+        },
+        {
+          "key": "forecast_cost_month",
+          "type": "number",
+          "label": {
+            "en": "Month forecast (cost)",
+            "fr": "Prévision du mois (coût)",
+            "de": "Monatsprognose (Kosten)",
+            "es": "Previsión del mes (coste)"
+          }
+        },
+        {
+          "key": "budget_used_percent",
+          "type": "number",
+          "label": {
+            "en": "Budget spent (%)",
+            "fr": "Budget dépensé (%)",
+            "de": "Budget verbraucht (%)",
+            "es": "Presupuesto gastado (%)"
+          }
+        },
+        {
+          "key": "power_w",
+          "type": "number",
+          "label": {
+            "en": "Current power (W)",
+            "fr": "Puissance actuelle (W)",
+            "de": "Aktuelle Leistung (W)",
+            "es": "Potencia actual (W)"
+          }
+        },
+        {
+          "key": "summary",
+          "type": "string",
+          "label": {
+            "en": "Summary sentence",
+            "fr": "Phrase de résumé",
+            "de": "Zusammenfassung",
+            "es": "Frase de resumen"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "efergy_overview",
+      "label": {
+        "en": "Efergy",
+        "fr": "Efergy",
+        "de": "Efergy",
+        "es": "Efergy"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Live power, energy and costs, month forecast, budget gauge and hub status.",
+        "fr": "Puissance en direct, énergie et coûts, prévision du mois, jauge du budget et état du hub.",
+        "de": "Live-Leistung, Energie und Kosten, Monatsprognose, Budgetanzeige und Hub-Status.",
+        "es": "Potencia en directo, energía y costes, previsión del mes, medidor del presupuesto y estado del hub."
+      },
+      "icon": "zap",
+      "settings": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Household",
+            "fr": "Foyer",
+            "de": "Haushalt",
+            "es": "Hogar"
+          },
+          "required": true
+        },
+        {
+          "key": "hide",
+          "type": "multi_select",
+          "label": {
+            "en": "Hide",
+            "fr": "Masquer",
+            "de": "Ausblenden",
+            "es": "Ocultar"
+          },
+          "required": false,
+          "options": [
+            {
+              "value": "costs",
+              "label": {
+                "en": "Costs",
+                "fr": "Coûts",
+                "de": "Kosten",
+                "es": "Costes"
+              }
+            },
+            {
+              "value": "forecast",
+              "label": {
+                "en": "Forecast",
+                "fr": "Prévision",
+                "de": "Prognose",
+                "es": "Previsión"
+              }
+            },
+            {
+              "value": "budget",
+              "label": {
+                "en": "Budget",
+                "fr": "Budget",
+                "de": "Budget",
+                "es": "Presupuesto"
+              }
+            },
+            {
+              "value": "status",
+              "label": {
+                "en": "Hub status",
+                "fr": "État du hub",
+                "de": "Hub-Status",
+                "es": "Estado del hub"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

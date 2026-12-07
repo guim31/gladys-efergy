@@ -80,6 +80,8 @@ test('HTTP 429 with Retry-After, server errors, network failures, non-JSON', asy
   await assert.rejects(client(efergy).instant(), EfergyConnectionError);
   efergy.failure = 'network';
   await assert.rejects(client(efergy).instant(), /Efergy unreachable \(ECONNRESET\)/);
+  efergy.failure = { status: 200, body: '{"error":"Internal error"}' };
+  await assert.rejects(client(efergy).status(), /Efergy answered an error/);
   efergy.failure = { status: 200, body: '<html>maintenance</html>' };
   await assert.rejects(client(efergy).instant(), /something else than JSON/);
 });

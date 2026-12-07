@@ -54,6 +54,7 @@ export const DISCOVERY_PERIOD_MS = 6 * 3600_000;
 export const OFFLINE_AFTER_MS = 10 * 60_000;
 const MAX_BACKOFF_MS = 30 * 60_000;
 const DAILY_LIMIT_PAUSE_MS = 3600_000;
+const FIRST_SENSOR_ATTEMPTS = 3;
 const MAX_DAILY_LIMIT_PAUSE_MS = 6 * 3600_000;
 
 export const CONNECTION_TEXT = {
@@ -153,7 +154,10 @@ export class EfergyHub {
     this.online = null;
     /** The totals: { at, values: { energy_day: 12.3, ... } } */
     this.summary = null;
-    this.sensorPowers = new Map();
+    this.summaryAttemptAt = null;
+    /** Container time of the last fresh reading. */
+    this.lastFreshAt = null;
+    this.sensorFailures = 0;
     this.thresholds = new ThresholdWatcher();
     this.currencyWarned = false;
   }
@@ -171,7 +175,9 @@ export class EfergyHub {
     this.issues.clear();
     this.lastLiveAt = null;
     this.summary = null;
+    this.summaryAttemptAt = null;
     this.live = null;
+    this.lastFreshAt = null;
     this.online = null;
     this.thresholds.reset();
     this.currencyWarned = false;
@@ -281,12 +287,20 @@ export class EfergyHub {
     let sensors = this.account?.hid === status.hid ? this.account.sensors : [];
     try {
       sensors = parseSensors(await this.client.currentValues());
+      this.sensorFailures = 0;
     } catch (err) {
       if (err instanceof EfergyAuthError || err instanceof EfergyRateLimitError) {
         await this.handleError(err);
         return false;
       }
+      this.sensorFailures += 1;
       logger.debug(`Sensor list not read (${err.message}), keeping the previous one`);
+      // First discovery: the sensors shape the device, so wait for them a few
+      // times rather than offer a device that changes at the next discovery.
+      if (!this.account && this.sensorFailures < FIRST_SENSOR_ATTEMPTS) {
+        await this.apiWorks();
+        return false;
+      }
     }
     await this.apiWorks();
     this.discoveredAt = this.now();
@@ -379,7 +393,9 @@ export class EfergyHub {
   summaryDue(maxAgeMs = summaryPeriodMs(this.config)) {
     // Half a timer tick early: the timer does not tick exactly on time.
     const margin = this.config.refreshIntervalMs / 2;
-    return !this.summary || this.now() - this.summary.at >= maxAgeMs - margin;
+    // A fruitless attempt waits a period too: an outage must not cost 8 calls a cycle.
+    const last = Math.max(this.summary?.at ?? -Infinity, this.summaryAttemptAt ?? -Infinity);
+    return this.now() - last >= maxAgeMs - margin;
   }
 
   /**
@@ -414,19 +430,29 @@ export class EfergyHub {
     let online;
     try {
       live = { ...parseInstant(await this.client.instant(), this.now()), at: this.now() };
-      online = live.ageMs === null ? true : live.ageMs <= OFFLINE_AFTER_MS;
+      if (live.ageMs !== null) {
+        online = live.ageMs <= OFFLINE_AFTER_MS;
+      } else {
+        // An answer without age nor time of reading proves nothing.
+        online = live.power === null ? this.online : true;
+      }
+      if (online === true) {
+        this.lastFreshAt = this.now();
+      }
     } catch (err) {
       if (!(err instanceof EfergyHubError)) {
         await this.handleError(err);
         return;
       }
-      // The cloud answers but cannot reach the hub.
+      // The cloud answers but cannot reach the hub: offline once no fresh
+      // reading came for the offline delay, as promised to the user.
       live = { power: null, readingAt: this.live?.readingAt ?? null, ageMs: null, at: this.now() };
-      online = false;
+      const fresh = this.lastFreshAt !== null && this.now() - this.lastFreshAt < OFFLINE_AFTER_MS;
+      online = fresh ? this.online : false;
     }
     await this.apiWorks();
     this.live = live;
-    const states = [{ key: 'online', state: online ? 1 : 0 }];
+    const states = online === null ? [] : [{ key: 'online', state: online ? 1 : 0 }];
     if (live.readingAt !== null) {
       states.push({ key: 'last_reading', text: formatLocal(live.readingAt) });
     }
@@ -471,13 +497,15 @@ export class EfergyHub {
       if (sensor.ageMs !== null && sensor.ageMs > OFFLINE_AFTER_MS) {
         continue;
       }
-      this.sensorPowers.set(sensor.sid, sensor.power);
       states.push({ key: sensorKey(sensor.sid), state: round(sensor.power, 1) });
     }
     return states;
   }
 
   async fireTriggers(online, live) {
+    if (online === null) {
+      return;
+    }
     const device = this.ids().device;
     const previous = this.online;
     this.online = online;
@@ -534,7 +562,8 @@ export class EfergyHub {
 
   /** The totals, from the cache when younger than `maxAgeMs`. */
   async totals({ maxAgeMs = summaryPeriodMs(this.config) } = {}) {
-    if (this.summary && this.now() - this.summary.at < maxAgeMs) {
+    const last = Math.max(this.summary?.at ?? -Infinity, this.summaryAttemptAt ?? -Infinity);
+    if (this.now() - last < maxAgeMs) {
       return this.summary;
     }
     if (this.client && !this.authFailed && !this.isPaused() && this.account) {
@@ -544,7 +573,9 @@ export class EfergyHub {
   }
 
   async readSummary() {
-    const values = {};
+    this.summaryAttemptAt = this.now();
+    // A figure skipped this time keeps its last known value.
+    const values = { ...(this.summary?.values ?? {}) };
     const calls = [
       ...PERIODS.map((period) => [`energy_${period}`, () => this.client.energy(period)]),
       ...PERIODS.map((period) => [`cost_${period}`, () => this.client.cost(period)]),
@@ -676,7 +707,7 @@ export class EfergyHub {
       } else {
         const interval = this.config.refreshIntervalMs;
         const backoff = Math.min(interval * 2 ** (this.backoffStep + 1), MAX_BACKOFF_MS);
-        delay = Math.max(err.retryAfterMs ?? backoff, interval);
+        delay = Math.min(Math.max(err.retryAfterMs ?? backoff, interval), MAX_DAILY_LIMIT_PAUSE_MS);
         this.backoffStep += 1;
       }
       this.pausedUntil = this.now() + delay;

@@ -208,6 +208,10 @@ function raiseEmbeddedError(body) {
     throw new EfergyHubError();
   }
   const error = body.error;
+  if (typeof error === 'string' && error !== '') {
+    // An error Engage describes in words only: never read as an empty answer.
+    throw new EfergyError('Efergy answered an error');
+  }
   if (!error || typeof error !== 'object') {
     return;
   }

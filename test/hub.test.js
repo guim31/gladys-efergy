@@ -244,6 +244,12 @@ test('hub offline: the online feature drops, the power is not refreshed, one tri
 test('"Method call failed" (the cloud cannot reach the hub) is the hub offline, not the cloud', async (t) => {
   const { gladys, efergy } = await timedWorld(t, { created: true });
   efergy.hubDown.add('getInstant');
+  // A short hiccup is not an outage: offline after 10 minutes without a fresh reading.
+  for (let i = 0; i < 9; i += 1) {
+    await tick(t, 60_000);
+  }
+  assert.equal(gladys.fake.lastState(feature('online')), 1);
+  assert.equal(gladys.fake.sceneEvents.length, 0);
   await tick(t, 60_000);
   assert.equal(gladys.fake.lastState(feature('online')), 0);
   assert.deepEqual(gladys.fake.connectionStatus, { connected: true });
@@ -320,4 +326,52 @@ test('the household is read again every 6 hours: a new sensor shows up', async (
   await tick(t, 60_000);
   const keys = gladys.fake.discoveredDevices[0].features.map((f) => f.external_id);
   assert.ok(keys.includes(feature('sensor_728390_power')));
+});
+
+test('totals Engage cannot give are asked again a period later, not at every cycle', async (t) => {
+  const { gladys, efergy } = await timedWorld(t, { created: true });
+  for (const command of ['getEnergy', 'getCost', 'getForecast', 'getBudget']) {
+    efergy.hubDown.add(command);
+  }
+  for (let i = 0; i < 10; i += 1) {
+    await tick(t, 60_000);
+  }
+  // One attempt at start, one 10 minutes later: never one per minute.
+  assert.equal(efergy.count('getEnergy'), 6);
+  // The figures read before the outage stay in the totals.
+  assert.equal(gladys.fake.lastState(feature('energy_day')), 38.21);
+});
+
+test('a skipped figure keeps its last known value in the totals', async () => {
+  const { efergy, hub, now } = await createWorld({ created: true });
+  efergy.budget = { error: { id: 400, desc: 'string', more: 'busy' } };
+  now.advance(600_000);
+  await hub.refreshSummary();
+  assert.equal(hub.summary.values.budget_month, 250);
+  hub.stop();
+});
+
+test('an HTTP 429 asking for days is capped at 6 hours', async (t) => {
+  const { efergy, hub } = await timedWorld(t, { created: true });
+  efergy.failure = { status: 429, headers: { 'retry-after': String(30 * 86400) }, body: '' };
+  await tick(t, 60_000);
+  assert.equal(hub.pausedUntil - Date.now(), 6 * 3600_000);
+});
+
+test('an empty getInstant answer proves nothing: no online state published', async () => {
+  const { gladys } = await createWorld({ created: true, efergy: { instant: {} } });
+  assert.equal(gladys.fake.lastState(feature('online')), undefined);
+  assert.equal(gladys.fake.lastState(feature('power')), undefined);
+});
+
+test('first discovery: the device waits for the sensor list a few cycles', async () => {
+  const world = await createWorld({ connect: false });
+  world.efergy.hubDown.add('getCurrentValuesSummary');
+  await world.gladys.connect();
+  assert.equal(world.gladys.fake.discoveredDevices.length, 0, 'not offered without its sensors');
+  world.efergy.hubDown.clear();
+  world.now.advance(60_000);
+  await world.hub.cycle();
+  assert.equal(world.gladys.fake.discoveredDevices[0].features.length, 15);
+  world.hub.stop();
 });

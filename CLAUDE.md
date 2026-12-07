@@ -32,15 +32,19 @@ pushing.
 
 ```
 index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+src/app.js                        registers every handler (tests drive the same wiring), test_connection
+src/hub.js                        the account: discovery, own polling timer, triggers, backoff, status
+src/efergy/client.js              Engage API client (token, offset, errors hidden in HTTP 200 bodies)
+src/efergy/model.js               tolerant parsers of the Engage answers
+src/devices.js                    the household device: features, names in 4 languages, polling fields
+src/triggers.js                   power threshold watcher (levels, hysteresis), trigger keys
+src/scenes.js                     scene action `energy_report` (manifest `scene_actions`)
+src/widgets.js                    dashboard widget `efergy_overview` (manifest `widgets`)
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+src/issues.js                     deduplicated problem logging (one line at start, one at the end)
+gladys-assistant-integration.json manifest: name, config_schema, actions, triggers, widget...
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys (same sections)
+test/                             node --test, SDK's fake Gladys + fake Engage cloud (test/helpers)
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -259,3 +263,30 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## Efergy Engage (propre à cette intégration)
+
+- API : `https://engage.efergy.com/mobile_proxy/<commande>?token=…&offset=…`, celle de `pyefergy` (MIT) et de
+  l'intégration Home Assistant. `offset` = minutes à ajouter à l'heure locale pour l'UTC (convention de
+  `getTimezoneOffset`, Paris l'hiver : `-60`) : c'est lui qui fixe le « jour » d'Efergy. Pas de documentation
+  publique de l'API ; `engage.efergy.com` refusait les connexions depuis le Beelink le 07/12/2026 : tout est
+  testé contre le faux serveur (`test/helpers/fakeEfergy.js`), fidèle aux réponses enregistrées par pyefergy.
+- Engage répond du JSON étiqueté `text/html` et met ses **erreurs dans le corps**, souvent avec un HTTP 200 :
+  `{"description":"bad token"}` (jeton refusé), `{"desc":"Method call failed"}` et `error.id` 500 (le cloud ne
+  joint pas le hub : hub hors ligne, pas cloud en panne), `error.id` 404 (**limite d'appels du jour** du
+  jeton, non publiée), `error.id` 400 (paramètre refusé, ou chiffre absent : pas de tarif…). Lire le corps
+  avant le statut HTTP.
+- Le jeton est dans l'URL : il ne doit jamais apparaître dans un log ni un message d'erreur (le client ne met
+  jamais l'URL dans ses erreurs ; test dédié).
+- `getEnergy`/`getCost` renvoient `sum` en **chaîne** (`"38.21"`) ; `getInstant` donne `age` en secondes,
+  calculé par Engage (préféré à l'horloge du conteneur) ; `getCurrentValuesSummary` donne une entrée par
+  capteur (`sid`), voies `PWER` (conso) et `PWER_GAC` (production). Le `sid` `0` des fixtures est un capteur
+  muet depuis 43 h : il a sa fonctionnalité mais ne publie rien tant qu'il se tait.
+- La forme de `getForecast?period=month` n'est **pas enregistrée** (pyefergy n'a que `period=day`) : modélisée
+  sur `getEstCombined` (`month_kwh.estimate`, `month_tariff.estimate`), valeur absente = rien de publié.
+- Totaux jour/semaine/mois en `energy-sensor/energy`, jamais en `index` ni `daily-consumption` : ces types
+  entrent dans la hiérarchie d'énergie du cœur (`energyHierarchy.js`), qui les compterait en plus.
+- Un seul appareil par jeton (le foyer, `hid`) ; les puissances par capteur n'existent que s'il y a au moins
+  deux capteurs, pour que la structure ne dépende pas d'une lecture.
+- Déclencheur de seuil : les filtres de scène ne font qu'égalité, d'où une liste fixe de niveaux (clé =
+  watts en chaîne) et un événement par niveau franchi, réarmé 10 % en dessous ; jamais au premier relevé.

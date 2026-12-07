@@ -1,169 +1,135 @@
 // -----------------------------------------------------------------------------
-// Dashboard widgets (SDK v0.14+, Gladys 5.1+).
+// Dashboard widget (manifest `widgets`, Gladys 5.1+): `efergy_overview`.
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
+// The household at a glance: live power and energy of the day (tiles bound to
+// the features, they follow the published states), the costs of the day and
+// of the month, the forecast of the month, the monthly budget as a gauge, and
+// whether the hub sends readings. Every optional block can be hidden in the
+// widget settings (`hide`).
 //
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Budget (8 components, 2 texts, 6 tiles, 1 status): one caption, up to six
+// tiles, one status list. No button: the integration is read only.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_COLORS } from '@gladysassistant/integration-sdk';
+import { CURRENCY_SYMBOLS } from './config.js';
+import { NAMES } from './devices.js';
+import { WIDGET_KEY, formatLocal } from './hub.js';
+import { budgetUsed } from './scenes.js';
 
-const logger = createLogger({ name: 'widgets' });
+export const HIDE_OPTIONS = ['costs', 'forecast', 'budget', 'status'];
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
-
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
-
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+export const TEXT = {
+  pick: {
+    en: 'Choose the Efergy household in the settings of this widget.',
+    fr: 'Choisissez le foyer Efergy dans les réglages de ce widget.',
+    de: 'Wähle in den Einstellungen dieses Widgets den Efergy-Haushalt aus.',
+    es: 'Elija el hogar Efergy en la configuración de este widget.',
   },
+  unknown: {
+    en: 'This device is not the household of the Efergy account any more.',
+    fr: 'Cet appareil n’est plus le foyer du compte Efergy.',
+    de: 'Dieses Gerät ist nicht mehr der Haushalt des Efergy-Kontos.',
+    es: 'Este dispositivo ya no es el hogar de la cuenta Efergy.',
+  },
+  budget: { en: 'Budget', fr: 'Budget', de: 'Budget', es: 'Presupuesto' },
+  forecast: { en: 'Forecast', fr: 'Prévision', de: 'Prognose', es: 'Previsión' },
+  hub: { en: 'Hub', fr: 'Hub', de: 'Hub', es: 'Hub' },
+  online: { en: 'Online', fr: 'En ligne', de: 'Online', es: 'En línea' },
+  offline: { en: 'Offline', fr: 'Hors ligne', de: 'Offline', es: 'Sin conexión' },
+  waiting: { en: 'Waiting', fr: 'En attente', de: 'Ausstehend', es: 'En espera' },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
-}
+const t = (text, language) => text[language] ?? text.en;
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
+const hiddenSet = (value) =>
+  new Set((Array.isArray(value) ? value : []).filter((item) => HIDE_OPTIONS.includes(item)));
+
+/**
+ * The content of the widget.
+ * @param {import('./hub.js').EfergyHub} hub
+ * @param {{ settings?: object, language?: string }} request
+ */
+export async function widgetContent(hub, { settings = {}, language = 'en' } = {}) {
+  const lang = ['en', 'fr', 'de', 'es'].includes(language) ? language : 'en';
+  if (!settings.device) {
+    return { ttl_seconds: 300, components: [{ type: 'text', text: t(TEXT.pick, lang) }] };
   }
-  return { value, color };
+  const account = hub.findAccount(settings.device);
+  if (!account) {
+    return { ttl_seconds: 300, components: [{ type: 'text', text: t(TEXT.unknown, lang) }] };
+  }
+  const hide = hiddenSet(settings.hide);
+  const ids = hub.ids();
+  const names = NAMES[lang];
+  const symbol = CURRENCY_SYMBOLS[hub.config.currency] ?? '';
+  // The name given in Gladys, kept up to date by the SDK.
+  const created = (hub.gladys.devices ?? []).find((device) => device.external_id === ids.device);
+  const components = [{ type: 'text', variant: 'caption', text: created?.name ?? 'Efergy' }];
+  const bound = (key, icon) => ({
+    type: 'value',
+    label: names[key],
+    device_feature: ids.feature(key),
+    icon,
+  });
+
+  components.push(bound('power', 'zap'), bound('energy_day', 'activity'));
+  if (!hide.has('costs')) {
+    components.push(bound('cost_day', 'credit-card'), bound('cost_month', 'calendar'));
+  }
+  if (!hide.has('forecast')) {
+    components.push({
+      ...bound('forecast_cost_month', 'trending-up'),
+      label: t(TEXT.forecast, lang),
+    });
+  }
+  if (!hide.has('budget')) {
+    const summary = await hub.totals();
+    const values = summary?.values ?? {};
+    const used = budgetUsed(values);
+    if (used !== null) {
+      components.push({
+        type: 'gauge',
+        label: t(TEXT.budget, lang),
+        value: values.cost_month,
+        min: 0,
+        max: values.budget_month,
+        unit: symbol,
+        color:
+          used >= 100
+            ? WIDGET_COLORS.DANGER
+            : used >= 80
+              ? WIDGET_COLORS.WARNING
+              : WIDGET_COLORS.SUCCESS,
+      });
+    }
+  }
+  if (!hide.has('status')) {
+    const items = [];
+    items.push(
+      hub.online === null
+        ? { label: t(TEXT.hub, lang), value: t(TEXT.waiting, lang), color: WIDGET_COLORS.NEUTRAL }
+        : {
+            label: t(TEXT.hub, lang),
+            value: t(hub.online ? TEXT.online : TEXT.offline, lang),
+            color: hub.online ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.DANGER,
+          },
+    );
+    if (hub.live?.readingAt) {
+      items.push({
+        label: names.last_reading,
+        value: formatLocal(hub.live.readingAt),
+        icon: 'clock',
+      });
+    }
+    components.push({ type: 'status', items });
+  }
+  // The totals move every 10 minutes; the bound tiles follow each reading.
+  return { ttl_seconds: 120, components };
 }
 
 export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
-      return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
-        components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
-            type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
-            icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
-          {
-            type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
-            style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
-          },
-        ],
-      };
-    },
-
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
-      }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
-    },
+  [WIDGET_KEY]: {
+    get: (hub, request) => widgetContent(hub, request),
   },
 };
-
-/**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
- */
-export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
-  }
-}

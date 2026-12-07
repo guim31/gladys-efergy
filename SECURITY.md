@@ -30,6 +30,18 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+What the integration handles:
+
+- **Secrets**: the application token of the Efergy Engage account. It is
+  stored by Gladys in the configuration of the integration (a `secret`
+  field), sent only to `https://engage.efergy.com` in the query string Engage
+  requires, and never written to the logs, to an error message or to disk.
+  Revoke it in the Engage portal (Settings, App tokens) to cut the access.
+- **`/data`**: nothing. The integration keeps no state on disk.
+- **Network**: outgoing HTTPS to `engage.efergy.com` only (read-only
+  requests: status, power, energy, cost, forecast, budget). No listening port,
+  no local network access.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+the Efergy cloud and the Efergy hubs.

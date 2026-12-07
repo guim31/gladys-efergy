@@ -375,3 +375,29 @@ test('first discovery: the device waits for the sensor list a few cycles', async
   assert.equal(world.gladys.fake.discoveredDevices[0].features.length, 15);
   world.hub.stop();
 });
+
+test('a figure skipped for more than a day is dropped from the totals', async () => {
+  const { efergy, hub, now } = await createWorld({ created: true });
+  efergy.budget = { error: { id: 400, desc: 'string', more: 'no budget' } };
+  now.advance(23 * 3600_000);
+  await hub.refreshSummary();
+  assert.equal(hub.summary.values.budget_month, 250);
+  now.advance(2 * 3600_000);
+  await hub.refreshSummary();
+  assert.equal(hub.summary.values.budget_month, undefined);
+  assert.equal(hub.summary.values.energy_day, 38.21);
+  hub.stop();
+});
+
+test('a refused totals call (network) is retried at the next cycle, not a period later', async () => {
+  const { efergy, hub, now } = await createWorld({ created: true });
+  efergy.failure = 'network';
+  now.advance(600_000);
+  await hub.cycle();
+  efergy.failure = null;
+  const before = efergy.count('getEnergy');
+  now.advance(60_000);
+  await hub.cycle();
+  assert.equal(efergy.count('getEnergy'), before + 3);
+  hub.stop();
+});

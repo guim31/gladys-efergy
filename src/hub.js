@@ -55,6 +55,7 @@ export const OFFLINE_AFTER_MS = 10 * 60_000;
 const MAX_BACKOFF_MS = 30 * 60_000;
 const DAILY_LIMIT_PAUSE_MS = 3600_000;
 const FIRST_SENSOR_ATTEMPTS = 3;
+const KEEP_SKIPPED_MS = 24 * 3600_000;
 const MAX_DAILY_LIMIT_PAUSE_MS = 6 * 3600_000;
 
 export const CONNECTION_TEXT = {
@@ -155,6 +156,8 @@ export class EfergyHub {
     /** The totals: { at, values: { energy_day: 12.3, ... } } */
     this.summary = null;
     this.summaryAttemptAt = null;
+    /** Container time of the last real value of each total. */
+    this.valueTimes = new Map();
     /** Container time of the last fresh reading. */
     this.lastFreshAt = null;
     this.sensorFailures = 0;
@@ -574,8 +577,17 @@ export class EfergyHub {
 
   async readSummary() {
     this.summaryAttemptAt = this.now();
-    // A figure skipped this time keeps its last known value.
-    const values = { ...(this.summary?.values ?? {}) };
+    // A figure skipped this time keeps its last known value, for a day at
+    // most: a tariff removed in Engage must not leave a cost forever.
+    const values = Object.fromEntries(
+      Object.entries(this.summary?.values ?? {}).filter(
+        ([key]) => this.now() - (this.valueTimes.get(key) ?? -Infinity) < KEEP_SKIPPED_MS,
+      ),
+    );
+    const set = (key, value) => {
+      values[key] = round(value);
+      this.valueTimes.set(key, this.now());
+    };
     const calls = [
       ...PERIODS.map((period) => [`energy_${period}`, () => this.client.energy(period)]),
       ...PERIODS.map((period) => [`cost_${period}`, () => this.client.cost(period)]),
@@ -601,19 +613,21 @@ export class EfergyHub {
           logger.debug(`${key} not read (${err.message})`);
           continue;
         }
+        // A refused call (network, quota): the next cycle tries again, no wait.
+        this.summaryAttemptAt = null;
         await this.handleError(err);
         return;
       }
       answered += 1;
       if (key === 'forecast') {
         const forecast = parseForecast(body);
-        values.forecast_energy_month = round(forecast.energy);
-        values.forecast_cost_month = round(forecast.cost);
+        set('forecast_energy_month', forecast.energy);
+        set('forecast_cost_month', forecast.cost);
       } else if (key === 'budget') {
-        values.budget_month = round(parseBudget(body).monthly);
+        set('budget_month', parseBudget(body).monthly);
       } else {
         const sum = parseSum(body);
-        values[key] = round(sum.value);
+        set(key, sum.value);
         if (key.startsWith('cost_')) {
           this.checkCurrency(sum.units);
         }
